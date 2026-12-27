@@ -46,7 +46,7 @@
   ansible.builtin.set_fact:
     prometheus_needs_install: "{{ not prometheus_binary_stat.stat.exists or prometheus_version not in prometheus_installed_version.stdout | default('') }}"
 
-- name: Download and extract Prometheus (with automatic checksum verification)
+- name: Download and extract Prometheus
   ansible.builtin.unarchive:
     src: "https://github.com/prometheus/prometheus/releases/download/v{{ prometheus_version }}/prometheus-{{ prometheus_version }}.linux-amd64.tar.gz"
     dest: /tmp

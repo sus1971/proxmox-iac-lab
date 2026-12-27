@@ -7,7 +7,7 @@ terraform {
   }
 
   #  backend "pg" {
-  #    conn_str = "postgres://tofu@<DB-HOST>/tofu_state?sslmode=disable"
+  #    conn_str = "postgres://tofu@<DB-HOST>/tofu_state?sslmode=require"
   #  }
 }
 

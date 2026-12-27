@@ -8,6 +8,7 @@
     name:
       - postgresql
       - python3-psycopg2
+      - acl
     state: present
     update_cache: true
 
@@ -19,7 +20,7 @@
 
 - name: Check if Zabbix repository package is already configured
   ansible.builtin.stat:
-    path: /etc/apt/sources.list.d/zabbix.list
+    path: /etc/apt/sources.list.d/zabbix.sources
   register: zabbix_repo_stat
 
 - name: Download Zabbix repository package
@@ -51,58 +52,40 @@
       - php8.4-pgsql
     state: present
 
-- name: Check if the Zabbix database already exists
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ zabbix_db_name }}'"
-  register: zabbix_db_check
-  changed_when: false
+- name: Ensure PostgreSQL user for Zabbix exists
+  community.postgresql.postgresql_user:
+    name: "{{ zabbix_db_user }}"
+    password: "{{ zabbix_db_password }}"
   become: true
-
-- name: Create dedicated database for Zabbix
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "CREATE DATABASE {{ zabbix_db_name }};"
-  become: true
-  when: zabbix_db_check.stdout != "1"
-
-- name: Create dedicated PostgreSQL user for Zabbix
-  ansible.builtin.command:
-    cmd: >
-      sudo -u postgres psql -c
-      "DO $$ BEGIN
-         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ zabbix_db_user }}') THEN
-           CREATE ROLE {{ zabbix_db_user }} WITH LOGIN PASSWORD '{{ zabbix_db_password }}';
-         END IF;
-       END $$;"
-  become: true
-  changed_when: "'CREATE ROLE' in create_zabbix_user_result.stdout | default('')"
-  register: create_zabbix_user_result
+  become_user: postgres
   no_log: true
 
-- name: Ensure the Zabbix database user's password always matches the vault
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "ALTER ROLE {{ zabbix_db_user }} WITH PASSWORD '{{ zabbix_db_password }}';"
+- name: Ensure Zabbix database exists, owned by Zabbix
+  community.postgresql.postgresql_db:
+    name: "{{ zabbix_db_name }}"
+    owner: "{{ zabbix_db_user }}"
   become: true
-  changed_when: false
-  no_log: true
-
-- name: Grant database ownership to the Zabbix user
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "ALTER DATABASE {{ zabbix_db_name }} OWNER TO {{ zabbix_db_user }};"
-  become: true
-  changed_when: false
+  become_user: postgres
 
 - name: Check if Zabbix schema has already been imported
   ansible.builtin.command:
-    cmd: sudo -u postgres psql -d {{ zabbix_db_name }} -tAc "SELECT 1 FROM information_schema.tables WHERE table_name = 'users'"
+    cmd: >-
+      psql -d {{ zabbix_db_name }} -tAc
+      "SELECT 1 FROM information_schema.tables
+      WHERE table_name = 'users'"
   register: zabbix_schema_check
   changed_when: false
+  check_mode: false
   become: true
+  become_user: postgres
+
 - name: Import Zabbix database schema (this may take a few minutes)
   ansible.builtin.shell:
     cmd: "set -o pipefail && zcat /usr/share/zabbix-sql-scripts/postgresql/server.sql.gz | PGPASSWORD='{{ zabbix_db_password }}' psql -U {{ zabbix_db_user }} -h localhost {{ zabbix_db_name }}"
     executable: /bin/bash
   when: zabbix_schema_check.stdout != "1"
   no_log: true
+
 - name: Configure Zabbix server database password
   ansible.builtin.lineinfile:
     path: /etc/zabbix/zabbix_server.conf

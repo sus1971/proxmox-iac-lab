@@ -2,7 +2,14 @@
 
 [Nederlands, korte ingang](README.nl.md) · English
 
-A home lab where a small business environment is built and torn down entirely as code: virtual machines with OpenTofu, configuration with Ansible, checks through a CI pipeline. The lab is a personal learning environment, not production.
+A home lab for a small business environment.
+OpenTofu creates and destroys the virtual
+machines. Ansible configures them. A CI pipeline
+runs checks. The base is set up by hand: the
+Proxmox host, the firewall, the VM templates
+and the control node. Gitea, the CI runner and
+Zabbix need manual steps too. The lab is a
+personal learning environment, not production.
 
 Who it is for: readers who want to see how I set up, test and document Linux infrastructure reproducibly.
 
@@ -91,8 +98,14 @@ Secrets are kept in Ansible Vault and are not published. `inventories/homelab/va
 ## Deliberate lab choices
 
 - `curl -k` in the CI workflow: the test certificate of the Proxmox API is self-signed. In production: a valid certificate or `--cacert`.
-- `sslmode=disable` for the PostgreSQL connection of the OpenTofu state: only inside the lab subnet. In production: TLS on.
-- The PostgreSQL backend for the OpenTofu state is commented out in `opentofu/main.tf`. The state is currently local.
+- `sslmode=require` for the PostgreSQL
+  connection of the OpenTofu state: encrypted,
+  but the server certificate is not verified.
+  In production: use `verify-full`.
+- The OpenTofu state is stored in PostgreSQL.
+  In this mirror the `pg` backend in
+  `opentofu/main.tf` is commented out, so a run
+  from here uses local state.
 - `host_key_checking = False` in `ansible.cfg`: lab VMs
   are rebuilt often and get new host keys. In production:
   managed `known_hosts`.
@@ -109,7 +122,6 @@ Secrets are kept in Ansible Vault and are not published. `inventories/homelab/va
 
 ## Known limitations
 
-- The `postgresql` and `zabbix_server` roles never report `changed` when creating database users, even on a real change (`changed_when` is missing). This still needs fixing.
 - CI has two workflows. `lint.yml` runs on every push to
   `master` in the source repository on Gitea (this
   mirror uses `main`): lint, `fmt` and `validate`.

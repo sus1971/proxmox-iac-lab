@@ -8,6 +8,7 @@
     name:
       - postgresql
       - python3-psycopg2
+      - acl
     state: present
     update_cache: true
   # python3-psycopg2: vereist door Ansible's postgresql_* modules zelf,
@@ -44,59 +45,37 @@
   # instantie die de nieuwe listen_addresses nog niet heeft toegepast —
   # dit was de oorzaak van de eerdere 'connection refused' op afstand.
 
-- name: Create dedicated database for OpenTofu state
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname = '{{ postgresql_tofu_db }}'"
-  register: db_check
-  changed_when: false
+- name: Ensure database for OpenTofu state exists
+  community.postgresql.postgresql_db:
+    name: "{{ postgresql_tofu_db }}"
   become: true
+  become_user: postgres
 
-- name: Create the database if it does not exist
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "CREATE DATABASE {{ postgresql_tofu_db }};"
+- name: Ensure tofu user exists with vault password
+  community.postgresql.postgresql_user:
+    name: "{{ postgresql_tofu_user }}"
+    password: "{{ postgresql_tofu_password }}"
   become: true
-  when: db_check.stdout != "1"
-  # Handmatige idempotentie-check: psql zelf heeft geen 'create if not
-  # exists' voor databases, dus checken we eerst of 'ie al bestaat
-
-- name: Create dedicated user for OpenTofu state access
-  ansible.builtin.command:
-    cmd: >
-      sudo -u postgres psql -c
-      "DO $$ BEGIN
-         IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '{{ postgresql_tofu_user }}') THEN
-           CREATE ROLE {{ postgresql_tofu_user }} WITH LOGIN PASSWORD '{{ postgresql_tofu_password }}';
-         END IF;
-       END $$;"
-  become: true
-  changed_when: "'CREATE ROLE' in create_user_result.stdout | default('')"
-  register: create_user_result
+  become_user: postgres
   no_log: true
-  # no_log: true — dit commando bevat het wachtwoord in de cmd-string;
-  # voorkomt dat het in plaintext in de Ansible-output verschijnt
 
-- name: Ensure the tofu user's password always matches the vault
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "ALTER ROLE {{ postgresql_tofu_user }} WITH PASSWORD '{{ postgresql_tofu_password }}';"
+- name: Grant all privileges on the tofu database
+  community.postgresql.postgresql_privs:
+    login_db: "{{ postgresql_tofu_db }}"
+    type: database
+    objs: "{{ postgresql_tofu_db }}"
+    roles: "{{ postgresql_tofu_user }}"
+    privs: ALL
   become: true
-  changed_when: false
-  no_log: true
-  # Dit lost het probleem op dat we tegenkwamen: CREATE ROLE ... IF NOT
-  # EXISTS wijzigt het wachtwoord niet als de rol al bestond. Deze taak
-  # forceert het wachtwoord ALTIJD gelijk te zijn aan wat in de vault
-  # staat, idempotent en zonder het zichtbaar te loggen.
+  become_user: postgres
 
-- name: Grant privileges on the database to the tofu user
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -c "GRANT ALL PRIVILEGES ON DATABASE {{ postgresql_tofu_db }} TO {{ postgresql_tofu_user }};"
+- name: Grant schema privileges (PostgreSQL 15+)
+  community.postgresql.postgresql_privs:
+    login_db: "{{ postgresql_tofu_db }}"
+    type: schema
+    objs: public
+    roles: "{{ postgresql_tofu_user }}"
+    privs: ALL
   become: true
-  changed_when: false
+  become_user: postgres
 
-- name: Grant schema privileges (required since PostgreSQL 15)
-  ansible.builtin.command:
-    cmd: sudo -u postgres psql -d {{ postgresql_tofu_db }} -c "GRANT ALL ON SCHEMA public TO {{ postgresql_tofu_user }};"
-  become: true
-  changed_when: false
-  # Sinds PostgreSQL 15 heeft het public-schema geen automatische CREATE-
-  # rechten meer voor gewone users — dit is de fix voor de
-  # 'permission denied for schema public'-fout die we tegenkwamen

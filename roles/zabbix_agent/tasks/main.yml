@@ -5,7 +5,7 @@
 
 - name: Check if Zabbix repository package is already configured
   ansible.builtin.stat:
-    path: /etc/apt/sources.list.d/zabbix.list
+    path: /etc/apt/sources.list.d/zabbix.sources
   register: zabbix_repo_stat
 
 - name: Download Zabbix repository package
@@ -36,7 +36,7 @@
     src: zabbix_agent2.conf.j2
     dest: /etc/zabbix/zabbix_agent2.conf
     owner: root
-    group: root
+    group: zabbix
     mode: "0644"
   notify: Restart zabbix-agent2
 

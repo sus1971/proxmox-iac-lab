@@ -77,6 +77,21 @@ test_opentofu/    temporary VMs for the pipeline (VMID 240-254)
 docs/             Root-cause analysis (English)
 ```
 
+## Run order
+
+`playbooks/site.yml` runs the 13 playbooks in order:
+Guest agent and DNS first, then services,
+monitoring, the web application, the load
+balancer and the CI runner.
+
+The order follows from the dependencies in the code.
+It has not been tested on an empty Proxmox node yet.
+
+- DNS comes before the roles that use `lab.local` names.
+- The web backends come before HAProxy.
+- The runner is last. On a new Gitea, put its
+  registration token in the vault first.
+
 ## Root-cause analysis
 
 Incidents from building the lab, each in the same format: symptom, root cause, fix, lesson.

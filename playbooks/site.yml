@@ -1,0 +1,15 @@
+---
+# Run order, not tested on an empty node
+- import_playbook: qemu-guest-agent.yml
+- import_playbook: powerdns.yml
+- import_playbook: dns_client.yml
+- import_playbook: postgresql.yml
+- import_playbook: gitea.yml
+- import_playbook: node_exporter.yml
+- import_playbook: prometheus.yml
+- import_playbook: grafana.yml
+- import_playbook: zabbix_server.yml
+- import_playbook: zabbix_agent.yml
+- import_playbook: dummy_webapp.yml
+- import_playbook: haproxy.yml
+- import_playbook: act_runner.yml
